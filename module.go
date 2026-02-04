@@ -2,14 +2,20 @@ package template
 
 import (
 	"fmt"
-
+	"regexp"
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
-	libdnstemplate "github.com/libdns/template"
+	"github.com/libdns/arvancloud"
 )
 
+func isValidAPIKey(key string) bool {
+	// Standard UUID regex: 8-4-4-4-12 hex characters
+	re := regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$`)
+	return re.MatchString(key)
+}
+
 // Provider lets Caddy read and manipulate DNS records hosted by this DNS provider.
-type Provider struct{ *libdnstemplate.Provider }
+type Provider struct{ *arvancloud.Provider }
 
 func init() {
 	caddy.RegisterModule(Provider{})
@@ -18,42 +24,51 @@ func init() {
 // CaddyModule returns the Caddy module information.
 func (Provider) CaddyModule() caddy.ModuleInfo {
 	return caddy.ModuleInfo{
-		ID:  "dns.providers.template",
-		New: func() caddy.Module { return &Provider{new(libdnstemplate.Provider)} },
+		ID:  "dns.providers.arvancloud",
+		New: func() caddy.Module { return &Provider{new(arvancloud.Provider)} },
 	}
 }
 
 // TODO: This is just an example. Useful to allow env variable placeholders; update accordingly.
 // Provision sets up the module. Implements caddy.Provisioner.
 func (p *Provider) Provision(ctx caddy.Context) error {
-	p.Provider.APIToken = caddy.NewReplacer().ReplaceAll(p.Provider.APIToken, "")
-	return fmt.Errorf("TODO: not implemented")
+	p.Provider.AuthAPIKey = caddy.NewReplacer().ReplaceAll(p.Provider.AuthAPIKey, "")
+	if !isValidAPIKey(p.Provider.APIToken) {
+		return fmt.Errorf("ApiKey '%s' appears invalid; ensure it's correctly entered and not wrapped in braces nor quotes", p.Provider.APIToken)
+	}
+	return nil
 }
 
-// TODO: This is just an example. Update accordingly.
+
 // UnmarshalCaddyfile sets up the DNS provider from Caddyfile tokens. Syntax:
 //
-// providername [<api_token>] {
-//     api_token <api_token>
-// }
+//	Single API Token
+//
+//	arvancloud <api_key>      // Domain read access and domain DNS write for all domains
+//
+//	Single API Token, alternative syntax
+//
+//	arvancloud {
+//	  api_key <api_key>     // Domain read access and dmain DNS write for all domains
+//	}
 //
 // **THIS IS JUST AN EXAMPLE AND NEEDS TO BE CUSTOMIZED.**
 func (p *Provider) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 	for d.Next() {
 		if d.NextArg() {
-			p.Provider.APIToken = d.Val()
+			p.Provider.AuthAPIKey = d.Val()
 		}
 		if d.NextArg() {
 			return d.ArgErr()
 		}
 		for nesting := d.Nesting(); d.NextBlock(nesting); {
 			switch d.Val() {
-			case "api_token":
-				if p.Provider.APIToken != "" {
+			case "api_key":
+				if p.Provider.AuthAPIKey != "" {
 					return d.Err("API token already set")
 				}
 				if d.NextArg() {
-					p.Provider.APIToken = d.Val()
+					p.Provider.AuthAPIKey = d.Val()
 				}
 				if d.NextArg() {
 					return d.ArgErr()
@@ -63,8 +78,8 @@ func (p *Provider) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 			}
 		}
 	}
-	if p.Provider.APIToken == "" {
-		return d.Err("missing API token")
+	if p.Provider.AuthAPIKey == "" {
+		return d.Err("missing API key")
 	}
 	return nil
 }
